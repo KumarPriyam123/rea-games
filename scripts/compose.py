@@ -62,6 +62,12 @@ pal = os.path.join(d, "pal.png")
 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 fps = os.environ.get("FPS", "8")
 W = os.environ.get("WIDTH", "900")
-subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-i", frames, "-vf", f"scale={W}:trunc(ih*{W}/iw/2)*2:flags=lanczos,palettegen=max_colors=96", pal], check=True)
-subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-i", frames, "-i", pal, "-lavfi", f"scale={W}:trunc(ih*{W}/iw/2)*2:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4", out], check=True)
+def run_ffmpeg(stage, *args):
+    result = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-i", frames, *args])
+    if result.returncode:
+        sys.exit(f"compose.py: ffmpeg failed (exit {result.returncode}) making the {stage}")
+
+scale = f"scale={W}:trunc(ih*{W}/iw/2)*2:flags=lanczos"
+run_ffmpeg("palette", "-vf", f"{scale},palettegen=max_colors=96", pal)
+run_ffmpeg("GIF", "-i", pal, "-lavfi", f"{scale}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4", out)
 print(os.path.getsize(out) // 1024, "KB")

@@ -37,6 +37,30 @@ test("compose.py leaves only this run's frames in out/", { skip: !python || !ffm
   }
 });
 
+test("compose.py reports which ffmpeg pass failed and keeps its diagnostic", { skip: !python || !ffmpeg }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rea-compose-ffmpeg-"));
+  try {
+    const frame = "from PIL import Image\nfor s in 'lr': Image.new('RGB', (40, 30)).save(s + '0000.png')";
+    assert.equal(spawnSync("python3", ["-c", frame], { cwd: dir }).status, 0);
+    fs.writeFileSync(path.join(dir, "labels.json"), JSON.stringify([{ i: 0, same: true }]));
+    // Bad frame rate fails the palette pass. An unknown output format fails only the second pass.
+    for (const [fps, output, stage] of [["abc", "out.gif", "palette"], ["8", "out.invalid", "GIF"]]) {
+      const r = spawnSync("python3", [script, dir, path.join(dir, output), "A", "B", "step"], {
+        encoding: "utf8", env: { ...process.env, FPS: fps, WIDTH: "100" },
+      });
+      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.stdout, "");
+      assert.doesNotMatch(r.stderr, /Traceback/);
+      const lines = r.stderr.trim().split(/\r?\n/);
+      assert.ok(lines.length > 1, r.stderr);
+      assert.equal(lines.filter(line => line.startsWith("compose.py:")).length, 1);
+      assert.match(lines.at(-1), new RegExp("^compose\\.py: ffmpeg failed \\(exit -?\\d+\\) making the " + stage + "$"));
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("compose.py reports missing arguments before importing Pillow", { skip: spawnSync("python3", ["--version"]).status !== 0 }, () => {
   const result = spawnSync("python3", ["-S", script], { encoding: "utf8" });
   assert.equal(result.status, 2);
